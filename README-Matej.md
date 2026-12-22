@@ -11,6 +11,9 @@ It installs alongside the upstream Homebrew app as **OpenInTerminal Matej**.
   volume sidebar entries; ordinary app-icon representations remain blue.
 - Keeps individual mounted-volume scopes, including newly mounted volumes, so
   context menus remain available at volume roots and in their subdirectories.
+- Renews volume scopes after a disk is unplugged and reconnected at the same
+  path, and after system wake. This keeps menus available in long-running Finder
+  sessions without restarting Finder.
 - Uses an independent `com.matejprepelic.OpenInTerminal` preferences domain and a
   private Application Scripts snapshot for the sandboxed Finder extension.
 - Removes the redundant Finder activation from the general open script. Context
@@ -48,6 +51,7 @@ to change them.
 
 ```sh
 ./Tests/SharedPreferences/run.sh
+./Tests/VolumeMonitoring/run.sh
 bash -n scripts/build-local.sh scripts/install-local.sh
 codesign --verify --deep --strict '/Applications/OpenInTerminal Matej.app'
 ```

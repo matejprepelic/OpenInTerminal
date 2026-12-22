@@ -12,22 +12,48 @@ import OpenInTerminalCore
 import Carbon
 
 class FinderSync: FIFinderSync {
+
+    private let workspaceNotificationCenter = NSWorkspace.shared.notificationCenter
+    private var volumeObservers: [NSObjectProtocol] = []
+    private lazy var mountedVolumeMonitor = MountedVolumeMonitor(
+        mountedVolumes: {
+            FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil,
+                                                  options: [.skipHiddenVolumes])
+        },
+        updateDirectories: { directories in
+            FIFinderSyncController.default().directoryURLs = directories
+        }
+    )
     
     override init() {
         super.init()
         SharedPreferences.refreshExtension()
-        let finderSync = FIFinderSyncController.default()
-        // Mounted volumes need their own scopes for background menus to work
-        // at a volume's root. The local build's icon metadata prevents Finder
-        // from substituting the host app's icon for those sidebar entries.
-        finderSync.directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
-        if let mountedVolumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) {
-            finderSync.directoryURLs.formUnion(mountedVolumes)
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { notification in
-            if let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL {
-                finderSync.directoryURLs.insert(volumeURL)
-            }
+
+        // Subscribe before taking the snapshot so a concurrent mount is not
+        // missed. A remounted disk needs a fresh Finder scope at the same path.
+        volumeObservers.append(workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            self?.mountedVolumeMonitor.didMount(volumeURL)
+        })
+        volumeObservers.append(workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            self?.mountedVolumeMonitor.didUnmount(volumeURL)
+        })
+        volumeObservers.append(workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.mountedVolumeMonitor.didWake()
+        })
+        mountedVolumeMonitor.refresh()
+    }
+
+    deinit {
+        for observer in volumeObservers {
+            workspaceNotificationCenter.removeObserver(observer)
         }
     }
 
